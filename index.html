@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timer and stopwatch</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#10233f;color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:#fff3cf;color:var(--ink);font-family:Fredoka,system-ui,sans-serif}
+main{position:relative;z-index:1;width:100%;max-width:420px;text-align:center}
+#dial::before{content:"";position:fixed;z-index:-1;left:0;right:0;bottom:0;height:calc(var(--p,1)*100%);background:#48cfc4;border-top:6px solid var(--ink);transition:height .1s linear}
+h1{font-size:1.2rem}
+#time{font-size:clamp(3.4rem,19vw,6.5rem);font-weight:700;line-height:1;margin:36px 0;font-variant-numeric:tabular-nums}
+button,input{font:inherit;color:inherit}
+button{border:3px solid var(--ink);background:#fff;border-radius:14px;padding:9px 16px;font-weight:600;cursor:pointer;box-shadow:4px 4px 0 var(--ink)}
+button:active{transform:translate(4px,4px);box-shadow:none}
+button[aria-pressed=true]{background:#ffd23f}
+button:focus-visible,input:focus-visible{outline:3px solid #d6246e;outline-offset:3px}
+.row{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin:18px 0}
+#inputs input{width:84px;padding:8px;text-align:center;font-size:1.4rem;border:3px solid var(--ink);border-radius:14px;background:#fff}
+label{display:grid;gap:4px;font-weight:600}
+#go{background:#ff6b6b;min-width:150px;font-size:1.3rem}
+#msg{font-size:1.3rem;font-weight:700}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){#dial::before{transition:none}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Timer and stopwatch</h1>
+  <div class="row">
+    <button id="mTimer" aria-pressed="true">Timer</button>
+    <button id="mWatch" aria-pressed="false">Stopwatch</button>
+  </div>
+  <div id="dial"><div id="time" role="timer">05:00</div></div>
+  <div id="setup">
+    <div class="row" id="inputs">
+      <label>Hours<input id="h" type="number" min="0" max="99" value="0"></label>
+      <label>Minutes<input id="m" type="number" min="0" max="59" value="5"></label>
+      <label>Seconds<input id="s" type="number" min="0" max="59" value="0"></label>
+    </div>
+    <div class="row">
+      <button data-min="1">1 min</button><button data-min="5">5 min</button>
+      <button data-min="10">10 min</button><button data-min="25">25 min</button>
+    </div>
+  </div>
+  <div class="row"><button id="go">Start</button><button id="reset">Reset</button></div>
+  <p id="msg" aria-live="polite"></p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let mode='timer',running=false,total=300000,left=300000,elapsed=0,mark=0,tick,audio;
+
+function fmt(ms,up){
+  const t=up?Math.floor(ms/1000):Math.ceil(ms/1000);
+  const h=Math.floor(t/3600),m=Math.floor(t/60)%60,s=t%60;
+  const p=n=>String(n).padStart(2,'0');
+  return (h?p(h)+':':'')+p(m)+':'+p(s);
+}
+function draw(){
+  const up=mode==='watch';
+  const text=up?fmt(elapsed,true)+'.'+Math.floor(elapsed%1000/100):fmt(left);
+  $('time').textContent=text;
+  $('dial').style.setProperty('--p',up?(elapsed%60000)/60000:(total?left/total:0));
+  $('go').textContent=running?'Pause':'Start';
+  document.title=running?text+' – Timer':'Timer and stopwatch';
+}
+function readInputs(){
+  const v=id=>Math.max(0,parseInt($(id).value)||0);
+  total=left=(v('h')*3600+v('m')*60+v('s'))*1000;
+  draw();
+}
+function beep(){
+  if(!audio)return;
+  for(let i=0;i<6;i++){
+    const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime+i*.4;
+    o.frequency.value=880;g.gain.value=.25;
+    o.connect(g).connect(audio.destination);o.start(t);o.stop(t+.2);
+  }
+}
+function update(){
+  const now=Date.now(),diff=now-mark;mark=now;
+  if(mode==='watch')elapsed+=diff;
+  else{
+    left=Math.max(0,left-diff);
+    if(!left){stop();beep();$('msg').textContent='Time is up.';}
+  }
+  draw();
+}
+function stop(){running=false;clearInterval(tick);draw();}
+$('go').onclick=()=>{
+  if(running){update();stop();return;}
+  if(mode==='timer'&&!left){
+    readInputs();
+    if(!left){$('msg').textContent='Set a time above zero.';return;}
+  }
+  try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume();}catch(e){}
+  $('msg').textContent='';
+  running=true;mark=Date.now();tick=setInterval(update,100);draw();
+};
+$('reset').onclick=()=>{
+  stop();$('msg').textContent='';
+  if(mode==='watch'){elapsed=0;draw();}else readInputs();
+};
+function setMode(x){
+  stop();mode=x;$('msg').textContent='';
+  $('mTimer').setAttribute('aria-pressed',x==='timer');
+  $('mWatch').setAttribute('aria-pressed',x==='watch');
+  $('setup').hidden=x==='watch';
+  draw();
+}
+$('mTimer').onclick=()=>setMode('timer');
+$('mWatch').onclick=()=>setMode('watch');
+['h','m','s'].forEach(id=>$(id).oninput=()=>{stop();readInputs();});
+document.querySelectorAll('[data-min]').forEach(b=>b.onclick=()=>{
+  stop();$('h').value=0;$('m').value=b.dataset.min;$('s').value=0;
+  $('msg').textContent='';readInputs();
+});
+draw();
+</script>
+</body>
+</html>
